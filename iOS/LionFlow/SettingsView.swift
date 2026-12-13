@@ -134,6 +134,7 @@ struct SettingsView: View {
             integrations
             units
             security
+            notifications
             data
             about
             ending
@@ -354,11 +355,44 @@ struct SettingsView: View {
             ToggleRow(title: "Unlock with \(bio)", subtitle: "Instead of typing your security code", on: s.bioUnlock) { v in model.update { $0.bioUnlock = v } }
             ToggleRow(title: "Confirm remote actions", subtitle: "Lock, unlock, climate and charging need confirmation", on: s.remoteConfirm) { v in model.update { $0.remoteConfirm = v } }
             ToggleRow(title: "\(bio) only", subtitle: "Skip the code — \(bio) confirms remote actions", on: s.remoteBioOnly) { v in model.update { $0.remoteBioOnly = v } }
+            ToggleRow(title: "Siri and Shortcuts", subtitle: "Let Siri command the car. Siri can't show Face ID, so these commands run without confirmation.", on: s.allowIntentsWithoutConfirm) { v in model.update { $0.allowIntentsWithoutConfirm = v } }
             LinkRow(title: model.remoteReady ? "Remote control is set up" : "Set up remote control",
                     subtitle: model.remoteReady ? "Set up again with a new SMS code" : "SMS code + MyPeugeot security code", icon: LfIcons.shield) { model.openRemoteSetup() }
             LinkRow(title: "Command & error log", subtitle: "Exact answers and errors from Peugeot", icon: LfIcons.route, last: true) { sheet = .log }
         }
         SubscriptionNotice()
+    }
+
+    @ViewBuilder private var notifications: some View {
+        let s = model.prefs
+        SectionTitle("Notifications")
+        GroupCard {
+            T("Alerts are approximate: iOS decides when the app may read the car in the background, often about once an hour but sometimes later.").font(LfType.tiny).foregroundColor(c.muted).padding(16)
+            ToggleRow(title: "Charging finished", subtitle: "When the car reports a completed charge", on: s.notifyChargeDone) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyChargeDone = v }
+            }
+            ToggleRow(title: "Charging stopped early", subtitle: "When charging stops before the car is full", on: s.notifyChargeStopped) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyChargeStopped = v }
+            }
+            ToggleRow(title: "Pre-heating finished", subtitle: "When the car stops heating or cooling the cabin", on: s.notifyPreheat) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyPreheat = v }
+            }
+            ToggleRow(title: "Car left unlocked", subtitle: "Only while the car is parked", on: s.notifyUnlocked) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyUnlocked = v }
+            }
+            ToggleRow(title: "Low battery", subtitle: "When the battery falls below 20 %", on: s.notifyLowBattery) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyLowBattery = v }
+            }
+            ToggleRow(title: "Service due", subtitle: "When the car reports service is due", on: s.notifyService, showDivider: false) { v in
+                if v { CarNotifier.ask() }
+                model.update { $0.notifyService = v }
+            }
+        }
     }
 
     @ViewBuilder private var data: some View {

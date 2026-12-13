@@ -21,6 +21,8 @@ final class WidgetBridge {
     }
 
     func update() {
+        // Also runs after a background read: alerts come from the same status comparison in both cases.
+        CarNotifier.shared.check(model)
         let snap = Self.snapshot(model)
         if snap == last { return }
         last = snap
