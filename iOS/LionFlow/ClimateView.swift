@@ -50,7 +50,10 @@ struct ClimateView: View {
                         let sending = ui.commandInProgress?.contains("heating") == true
                         PrimaryButton(sending ? "Sending…" : (on ? "Stop pre-heating" : "Start pre-heating now"), color: c.orange,
                                       enabled: st != nil && ui.commandInProgress == nil) {
-                            confirm(on ? "Stop pre-heating" : "Start pre-heating") { model.preconditioning(!on) }
+                            confirm(on ? "Stop pre-heating" : "Start pre-heating") {
+                                model.preconditioning(!on)
+                                if #available(iOS 16.1, *) { LiveCharge.startIfActive(WidgetBridge.snapshot(model)) }
+                            }
                         }
                     }
                     T("Heats or cools the cabin for a limited time (about 10–30 minutes, depending on the car). Uses grid power when plugged in.")

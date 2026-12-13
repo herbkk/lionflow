@@ -117,7 +117,11 @@ struct ChargingView: View {
         let charging = st?.isCharging == true
         let sending = ui.commandInProgress?.contains("harg") == true
         return PrimaryButton(sending ? "Sending…" : (charging ? "Stop charging" : "Charge now"), enabled: st?.plugged == true && ui.commandInProgress == nil) {
-            confirm(charging ? "Stop charging" : "Start charging now") { model.charging(!charging) }
+            confirm(charging ? "Stop charging" : "Start charging now") {
+                model.charging(!charging)
+                // Tapped in the foreground: the only place allowed to start a Live Activity.
+                if #available(iOS 16.1, *) { LiveCharge.startIfActive(WidgetBridge.snapshot(model)) }
+            }
         }
     }
 }

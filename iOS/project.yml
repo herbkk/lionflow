@@ -126,6 +126,8 @@ targets:
     sources:
       - path: Widget
       - path: Core/WidgetSnapshot.swift
+      # Shared with the app: the Live Activity attributes and the small update/end helper.
+      - path: LionFlow/LiveCharge.swift
     info:
       path: Widget/Info.plist
       properties:

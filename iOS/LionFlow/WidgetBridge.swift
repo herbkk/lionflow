@@ -26,6 +26,8 @@ final class WidgetBridge {
         let snap = Self.snapshot(model)
         if snap == last { return }
         last = snap
+        // Update/end only: this method also runs from the background refresh, where starting is not allowed.
+        if #available(iOS 16.1, *) { LiveCharge.sync(snap) }
         if WidgetShelf.write(snap) { WidgetCenter.shared.reloadAllTimelines() }
     }
 
