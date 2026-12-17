@@ -3,7 +3,7 @@ package no.lionflow.app.route
 import android.content.Context
 import java.io.File
 
-/** A route recorded with the phone's GPS. Points are kept on this phone only. */
+/** A route recorded with the phone's GPS. Points are kept on this phone; only a trip's first and last point are looked up by name (Photon), to show where it started and ended. */
 data class Route(val file: File, val startMillis: Long, val endMillis: Long, val km: Double)
 
 object Routes {

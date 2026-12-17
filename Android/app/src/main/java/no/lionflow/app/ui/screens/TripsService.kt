@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import no.lionflow.app.data.AppSettings
 import no.lionflow.app.ui.AppViewModel
 import no.lionflow.app.ui.Busy
@@ -90,6 +94,27 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
     val until = range?.until ?: Long.MAX_VALUE
     val list = ui.trips.filter { (it.startMillis ?: 0L).let { t -> t >= since && t < until } }
     var shown by remember(period, custom) { mutableStateOf(50) }
+    // Where each drive began and ended: the route file is read off the main thread, then each place is
+    // looked up once (home, work). The rows and the trip sheet both read these maps.
+    val places = remember { mutableStateMapOf<String, String?>() }
+    val ends = remember { mutableStateMapOf<String, Pair<String?, String?>>() }
+    LaunchedEffect(list.take(shown).map { it.id }, ui.routes.size) {
+        for (t in list.take(shown)) {
+            if (ends.containsKey(t.id)) continue
+            val r = no.lionflow.app.route.Routes.forTrip(ui.routes, t.startMillis, t.endMillis) ?: continue
+            val p = withContext(Dispatchers.IO) { no.lionflow.app.route.Routes.points(r.file) }
+            suspend fun nameOf(pt: Triple<Double, Double, Long>?): String? {
+                if (pt == null) return null
+                val k = no.lionflow.app.route.TripEnds.key(pt.first, pt.second)
+                return places[k] ?: no.lionflow.app.route.TripEnds.name(pt.first, pt.second)?.also { places[k] = it }
+            }
+            val from = nameOf(p.firstOrNull())
+            val to = nameOf(p.lastOrNull())
+            // Only keep an answer that says something: a failed lookup is tried again next time.
+            if (from != null || to != null) ends[t.id] = from to to
+            delay(120)   // Photon is a free public service: one place at a time, with a small pause.
+        }
+    }
     val km = list.sumOf { it.distanceKm }
     val mildHybrid = ui.status?.isMildHybrid == true
     val kwh = if (mildHybrid) 0.0 else list.mapNotNull { it.kwh }.sum()
@@ -214,6 +239,11 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
                         Column(Modifier.weight(1f)) {
                             Text(t.startMillis?.let { fmt.format(Date(it)) } ?: "Trip", style = Type.label, color = c.text)
                             Text(listOfNotNull(t.durationSec?.let { "${(it / 60).toInt()} min" }, t.avgSpeedKmh?.let { "${fmtSpeed(it, s)} avg" }).joinToString(" · "), style = Type.small, color = c.muted)
+                            // From where to where, as soon as both ends are known.
+                            val e = ends[t.id]
+                            val from = e?.first
+                            val to = e?.second
+                            if (from != null && to != null) Text("$from → $to", style = Type.small, color = c.muted, maxLines = 2)
                         }
                         TripTagSlot(vm, s, t)
                         Column(horizontalAlignment = Alignment.End) {
@@ -252,7 +282,7 @@ fun TripsScreen(vm: AppViewModel, ui: UiState, s: AppSettings, wide: Boolean) {
             }
         }
         if (!s.routeTracking) Text("Tip: turn on Route tracking in Settings to see your drives on a map.", style = Type.tiny, color = c.muted)
-        if (openTrip != null || openRoute != null) TripDetail(vm, openTrip, openRoute, s, mildHybrid) { openTrip = null; openRoute = null }
+        if (openTrip != null || openRoute != null) TripDetail(vm, openTrip, openRoute, places, s, mildHybrid) { openTrip = null; openRoute = null }
         if (picking) TripRangePicker(custom, onDismiss = { picking = false }) { custom = it; period = "custom"; picking = false }
     }
 }
@@ -339,9 +369,12 @@ private fun TripRangePicker(current: no.lionflow.app.model.TripRange?, onDismiss
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, route: no.lionflow.app.route.Route?, s: AppSettings, mildHybrid: Boolean, onDismiss: () -> Unit) {
+private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, route: no.lionflow.app.route.Route?, places: Map<String, String?>, s: AppSettings, mildHybrid: Boolean, onDismiss: () -> Unit) {
     val c = LocalLf.current
     val pts = remember(route) { route?.let { no.lionflow.app.route.Routes.points(it.file) }.orEmpty() }
+    // Where the drive began and ended, from the names the trip list already looked up.
+    val from = pts.firstOrNull()?.let { places[no.lionflow.app.route.TripEnds.key(it.first, it.second)] }
+    val to = pts.lastOrNull()?.let { places[no.lionflow.app.route.TripEnds.key(it.first, it.second)] }
     val day = SimpleDateFormat("EEE d MMM yyyy", no.lionflow.app.ui.l10n.L10n.locale)
     val hm = SimpleDateFormat(no.lionflow.app.ui.l10n.TimeFmt.pattern("HH:mm"), no.lionflow.app.ui.l10n.L10n.locale)
     val start = trip?.startMillis ?: route?.startMillis
@@ -385,6 +418,22 @@ private fun TripDetail(vm: AppViewModel, trip: no.lionflow.app.model.Trip?, rout
                 LfIcon(LfIcons.Map, c.muted, 20.dp)
                 Text(if (s.routeTracking) "No route was recorded for this trip." else "Turn on Route tracking in Settings to see your drives on a map.", style = Type.small, color = c.muted,
                     modifier = Modifier.weight(1f))
+            }
+
+            // From where to where, when both ends are known.
+            if (from != null && to != null) Row(
+                Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.line, shape).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("From", style = Type.tiny, color = c.muted)
+                    Text(from, style = Type.label, color = c.text, maxLines = 2)
+                }
+                LfIcon(LfIcons.Route, c.muted, 16.dp)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("To", style = Type.tiny, color = c.muted)
+                    Text(to, style = Type.label, color = c.text, maxLines = 2)
+                }
             }
 
             // Hero: distance + duration
